@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use crate::finder::ScanOptions;
 
 pub const HELP: &str = "\
-dupefinder — fast, report-only duplicate file finder
+dupefinder — fast duplicate file finder (CLI/TUI report-only; GUI can trash duplicates)
 
 USAGE:
     dupefinder [OPTIONS] <DIR>...
@@ -43,8 +43,8 @@ EXAMPLES:
     dupefinder --min-size 1MiB --exclude .git --exclude target .
 
 SAFETY:
-    dupefinder only reads files. It never deletes, moves or modifies
-    anything; deciding what to remove is left to you.
+    The CLI/TUI only read files. In the GUI you choose a Keep copy per
+    group and may delete the rest (confirmation first, to trash/recycle bin).
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -69,7 +69,7 @@ pub fn format_text(report: &ScanReport) -> String {
             stats.duplicate_files,
             human_bytes(stats.wasted_bytes)
         );
-        out.push_str("Report only: dupefinder never deletes or modifies files.\n");
+        out.push_str("Report only: this report never deletes or modifies files (GUI deletion is confirmed, to trash).\n");
     }
 
     if !report.errors.is_empty() {

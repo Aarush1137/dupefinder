@@ -3,9 +3,13 @@
 //! pick folders, set options, scan with a progress bar, browse duplicate
 //! groups in a table with wasted space, export JSON/CSV.
 //!
-//! Like the CLI and TUI it is **report-only**: there is no delete, move or
-//! rename action anywhere in this window. The most it can do to a file is
-//! copy its path or reveal its folder.
+//! Deletion is GUI-only and deliberate: every group has one **Keep** copy
+//! (radio button, first path by default); only the other copies get a
+//! Delete button, and both single-file and delete-all actions ask for
+//! confirmation first, then move files to the OS trash/recycle bin
+//! (recoverable — never a permanent unlink). The kept copy can never be
+//! deleted from this window, so a group can never lose its last copy.
+//! The CLI/TUI/library remain report-only.
 //!
 //! The scan itself runs on a worker thread (the same
 //! [`find_duplicates_with_progress`](crate::find_duplicates_with_progress)
@@ -15,11 +19,74 @@
 //! Built only with the default `gui` feature; without it [`run`] returns
 //! an error explaining how to rebuild, and the CLI/TUI are unaffected.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[cfg(not(feature = "gui"))]
 use crate::cli::Cli;
-use crate::finder::ScanReport;
+use crate::finder::{DuplicateGroup, ScanReport};
+
+/// Directory names the GUI skips by default (VCS metadata, dependency and
+/// build/cache folders — their contents are near-always generated copies).
+/// Editable: untick the checkbox in Options to scan them anyway.
+pub const DEFAULT_EXCLUDES: &[&str] = &[
+    ".git", ".hg", ".svn", "node_modules", "target", "__pycache__", ".venv",
+    "venv", ".cache", ".next", ".idea", ".vscode",
+];
+
+/// Effective exclude list: the user's own names plus (optionally) the
+/// defaults, de-duplicated, user order first.
+pub fn effective_excludes(user: &[String], use_defaults: bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in user.iter().map(String::as_str).chain(
+        if use_defaults { DEFAULT_EXCLUDES.iter().copied() } else { [].iter().copied() },
+    ) {
+        if !out.iter().any(|existing| existing == name) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// The copy of `group` that will be kept: the user's radio choice when it
+/// is still in the group, otherwise the first path.
+pub fn keep_path(group: &DuplicateGroup, keep_by_hash: &HashMap<String, PathBuf>) -> PathBuf {
+    keep_by_hash
+        .get(&group.hash)
+        .filter(|chosen| group.paths.contains(chosen))
+        .cloned()
+        .unwrap_or_else(|| group.paths.first().cloned().unwrap_or_default())
+}
+
+/// Every file "Delete all duplicates" would trash: all copies except each
+/// group's kept one. Never contains a kept/last copy.
+pub fn deletion_plan(report: &ScanReport, keep_by_hash: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
+    report
+        .groups
+        .iter()
+        .flat_map(|group| {
+            let keep = keep_path(group, keep_by_hash);
+            group.paths.iter().filter(move |path| **path != keep).cloned()
+        })
+        .collect()
+}
+
+/// Remove `deleted` paths from the report in place (groups left with fewer
+/// than two copies disappear) and refresh the duplicate counters.
+/// Returns how many paths were actually removed.
+pub fn apply_deletions(report: &mut ScanReport, deleted: &HashSet<PathBuf>) -> usize {
+    let mut removed = 0;
+    for group in &mut report.groups {
+        let before = group.paths.len();
+        group.paths.retain(|path| !deleted.contains(path));
+        removed += before - group.paths.len();
+    }
+    report.groups.retain(|group| group.paths.len() > 1);
+    report.stats.duplicate_groups = report.groups.len();
+    report.stats.duplicate_files = report.groups.iter().map(|g| g.paths.len()).sum();
+    report.stats.wasted_bytes = report.groups.iter().map(DuplicateGroup::wasted_bytes).sum();
+    removed
+}
 
 /// How the results table is ordered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -157,6 +224,7 @@ pub use app::run;
 
 #[cfg(feature = "gui")]
 mod app {
+    use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc};
@@ -164,8 +232,9 @@ mod app {
 
     use eframe::egui;
 
-    use super::{add_roots, parse_exclude_input, reveal_dir, summary_line, truncate_middle,
-                visible_group_indices, SortMode};
+    use super::{add_roots, apply_deletions, deletion_plan, effective_excludes, keep_path,
+                parse_exclude_input, reveal_dir, summary_line, truncate_middle,
+                visible_group_indices, SortMode, DEFAULT_EXCLUDES};
     use crate::cli::{parse_size, Cli};
     use crate::finder::{find_duplicates_with_progress, ScanOptions, ScanProgress, ScanReport};
     use crate::report::{format_csv, format_json, format_text, human_bytes};
@@ -211,6 +280,12 @@ mod app {
         }
     }
 
+    /// A deletion waiting for the confirmation dialog.
+    enum PendingDelete {
+        Single(PathBuf),
+        All,
+    }
+
     pub struct DupefinderApp {
         roots: Vec<PathBuf>,
         manual_path: String,
@@ -218,6 +293,7 @@ mod app {
         exclude_text: String,
         threads: usize, // 0 = all CPUs
         follow_symlinks: bool,
+        exclude_defaults: bool,
         status: String,
         scanning: bool,
         cancel: Arc<AtomicBool>,
@@ -230,6 +306,11 @@ mod app {
         filter: String,
         show_errors: bool,
         dark: bool,
+        /// hash -> chosen Keep copy (absent = first path).
+        keep_by_hash: HashMap<String, PathBuf>,
+        selected: Option<PathBuf>,
+        pending_delete: Option<PendingDelete>,
+        show_shortcuts: bool,
     }
 
     impl DupefinderApp {
@@ -241,6 +322,7 @@ mod app {
                 exclude_text: cli.options.exclude.join(", "),
                 threads: cli.options.threads.unwrap_or(0),
                 follow_symlinks: cli.options.follow_symlinks,
+                exclude_defaults: true,
                 status: if cli.roots.is_empty() {
                     "Add one or more folders, then press Scan.".to_string()
                 } else {
@@ -257,6 +339,10 @@ mod app {
                 filter: String::new(),
                 show_errors: false,
                 dark: true,
+                keep_by_hash: HashMap::new(),
+                selected: None,
+                pending_delete: None,
+                show_shortcuts: false,
             }
         }
 
@@ -266,7 +352,10 @@ mod app {
             Ok(ScanOptions {
                 min_size,
                 follow_symlinks: self.follow_symlinks,
-                exclude: parse_exclude_input(&self.exclude_text),
+                exclude: effective_excludes(
+                    &parse_exclude_input(&self.exclude_text),
+                    self.exclude_defaults,
+                ),
                 threads: (self.threads > 0).then_some(self.threads),
             })
         }
@@ -334,6 +423,9 @@ mod app {
                         } else {
                             summary_line(&report)
                         };
+                        self.keep_by_hash.clear();
+                        self.selected = None;
+                        self.pending_delete = None;
                         self.report = Some(*report);
                         break;
                     }
@@ -376,6 +468,51 @@ mod app {
             }
         }
 
+        /// Trash `paths` (recoverable), then drop the successes from the
+        /// report. Failures stay listed and are named in the status bar.
+        fn execute_delete(&mut self, paths: Vec<PathBuf>) {
+            if paths.is_empty() {
+                return;
+            }
+            let mut deleted: HashSet<PathBuf> = HashSet::new();
+            let mut failures: Vec<String> = Vec::new();
+            for path in &paths {
+                match trash::delete(path) {
+                    Ok(()) => {
+                        deleted.insert(path.clone());
+                    }
+                    Err(e) => failures.push(format!("{}: {e}", path.display())),
+                }
+            }
+            if let Some(report) = &mut self.report {
+                apply_deletions(report, &deleted);
+            }
+            if self.selected.as_ref().is_some_and(|p| deleted.contains(p)) {
+                self.selected = None;
+            }
+            self.status = if failures.is_empty() {
+                format!(
+                    "Moved {} file(s) to trash — kept copy of each group untouched. {}",
+                    deleted.len(),
+                    self.report.as_ref().map(summary_line).unwrap_or_default()
+                )
+            } else {
+                format!(
+                    "Trashed {}, failed {}: {}",
+                    deleted.len(),
+                    failures.len(),
+                    failures.join("; ")
+                )
+            };
+        }
+
+        fn delete_all_plan(&self) -> Vec<PathBuf> {
+            self.report
+                .as_ref()
+                .map(|report| deletion_plan(report, &self.keep_by_hash))
+                .unwrap_or_default()
+        }
+
         fn reveal(&mut self, path: &PathBuf) {
             let dir = reveal_dir(path);
             #[cfg(target_os = "windows")]
@@ -399,15 +536,13 @@ mod app {
                 // between progress updates.
                 ctx.request_repaint_after(std::time::Duration::from_millis(120));
             }
-            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
-                self.start_scan(ctx);
-            }
+            self.handle_hotkeys(ctx);
 
             egui::TopBottomPanel::top("header").show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading("dupefinder");
                     ui.label(
-                        egui::RichText::new("Find duplicate files — report-only, never deletes")
+                        egui::RichText::new("Find duplicates — choose what to keep, trash the rest")
                             .weak(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -438,7 +573,7 @@ mod app {
                             ui.label(egui::RichText::new(format!("last scan {secs:.1}s")).weak());
                         }
                         ui.label(
-                            egui::RichText::new("Ctrl+Enter scans · nothing is ever deleted")
+                            egui::RichText::new("Ctrl+Enter scan · K keep · Del delete · F1 shortcuts")
                                 .weak(),
                         );
                     });
@@ -452,10 +587,221 @@ mod app {
                 .show(ctx, |ui| self.controls(ui, ctx));
 
             egui::CentralPanel::default().show(ctx, |ui| self.results(ui, ctx));
+            self.delete_dialog(ctx);
+            self.shortcuts_dialog(ctx);
         }
     }
 
     impl DupefinderApp {
+        fn handle_hotkeys(&mut self, ctx: &egui::Context) {
+            // Don't steal keys while typing in a text field (except Esc).
+            let typing = ctx.memory(|m| m.focused().is_some());
+            let (command, shift, pressed) = ctx.input(|i| {
+                (
+                    i.modifiers.command,
+                    i.modifiers.shift,
+                    [
+                        egui::Key::Enter, egui::Key::F5, egui::Key::O, egui::Key::E,
+                        egui::Key::D, egui::Key::X, egui::Key::K, egui::Key::Delete,
+                        egui::Key::Backspace, egui::Key::Escape, egui::Key::F1,
+                        egui::Key::ArrowDown, egui::Key::ArrowUp,
+                    ]
+                    .into_iter()
+                    .filter(|key| i.key_pressed(*key))
+                    .collect::<Vec<_>>(),
+                )
+            });
+            for key in pressed {
+                match key {
+                    egui::Key::Escape => {
+                        if self.pending_delete.is_some() {
+                            self.pending_delete = None;
+                        } else if self.show_shortcuts {
+                            self.show_shortcuts = false;
+                        } else if self.scanning {
+                            self.cancel.store(true, Ordering::Relaxed);
+                            self.status = "Cancelling…".to_string();
+                        }
+                    }
+                    _ if typing => {}
+                    egui::Key::Enter if command => self.start_scan(ctx),
+                    egui::Key::F5 => self.start_scan(ctx),
+                    egui::Key::O if command => {
+                        if let Some(paths) = rfd::FileDialog::new()
+                            .set_title("Choose folders to scan")
+                            .pick_folders()
+                        {
+                            let added = add_roots(&mut self.roots, paths);
+                            self.status = format!("{added} folder(s) added — press Scan.");
+                        }
+                    }
+                    egui::Key::E if command => self.export(ExportKind::Json),
+                    egui::Key::D if command && shift => {
+                        if !self.delete_all_plan().is_empty() {
+                            self.pending_delete = Some(PendingDelete::All);
+                        }
+                    }
+                    egui::Key::X if command && shift => {
+                        self.exclude_defaults = !self.exclude_defaults;
+                        self.status = format!(
+                            "Default excludes (.git, node_modules, …) {}",
+                            if self.exclude_defaults { "on" } else { "off" }
+                        );
+                    }
+                    egui::Key::F1 => self.show_shortcuts = !self.show_shortcuts,
+                    egui::Key::K => self.keep_selected(),
+                    egui::Key::Delete | egui::Key::Backspace => self.delete_selected(),
+                    egui::Key::ArrowDown => self.move_selection(1),
+                    egui::Key::ArrowUp => self.move_selection(-1),
+                    _ => {}
+                }
+            }
+        }
+
+        fn visible_paths(&self) -> Vec<PathBuf> {
+            let Some(report) = &self.report else { return Vec::new() };
+            visible_group_indices(report, self.sort, &self.filter)
+                .into_iter()
+                .flat_map(|index| report.groups[index].paths.clone())
+                .collect()
+        }
+
+        fn move_selection(&mut self, delta: isize) {
+            let paths = self.visible_paths();
+            if paths.is_empty() {
+                return;
+            }
+            let current = self
+                .selected
+                .as_ref()
+                .and_then(|selected| paths.iter().position(|p| p == selected));
+            let next = match current {
+                Some(index) => (index as isize + delta).clamp(0, paths.len() as isize - 1),
+                None => 0,
+            };
+            self.selected = Some(paths[next as usize].clone());
+        }
+
+        fn keep_selected(&mut self) {
+            let (Some(selected), Some(report)) = (&self.selected, &self.report) else { return };
+            if let Some(group) = report.groups.iter().find(|g| g.paths.contains(selected)) {
+                self.keep_by_hash.insert(group.hash.clone(), selected.clone());
+                self.status = format!("Keeping {}", selected.display());
+            }
+        }
+
+        fn delete_selected(&mut self) {
+            let (Some(selected), Some(report)) = (&self.selected, &self.report) else { return };
+            let is_keep = report
+                .groups
+                .iter()
+                .find(|g| g.paths.contains(selected))
+                .is_some_and(|g| &keep_path(g, &self.keep_by_hash) == selected);
+            if is_keep {
+                self.status =
+                    "That is the kept copy — pick another Keep (K) before deleting it.".to_string();
+            } else {
+                self.pending_delete = Some(PendingDelete::Single(selected.clone()));
+            }
+        }
+
+        /// Confirmation dialog for single / delete-all. Nothing is trashed
+        /// until the red button here is clicked.
+        fn delete_dialog(&mut self, ctx: &egui::Context) {
+            let Some(pending) = &self.pending_delete else { return };
+            let (title, paths): (&str, Vec<PathBuf>) = match pending {
+                PendingDelete::Single(path) => ("Delete this duplicate?", vec![path.clone()]),
+                PendingDelete::All => ("Delete all duplicates?", self.delete_all_plan()),
+            };
+            if paths.is_empty() {
+                self.pending_delete = None;
+                return;
+            }
+            let bytes: u64 = self.report.as_ref().map_or(0, |report| {
+                report
+                    .groups
+                    .iter()
+                    .map(|g| {
+                        g.size
+                            * g.paths.iter().filter(|p| paths.contains(p)).count() as u64
+                    })
+                    .sum()
+            });
+            let mut confirm = false;
+            let mut cancel = false;
+            egui::Window::new(title)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label(format!(
+                        "{} file(s), {} will move to the trash/recycle bin                          (recoverable from there). The kept copy of every                          group stays exactly where it is.",
+                        paths.len(),
+                        human_bytes(bytes)
+                    ));
+                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        for path in paths.iter().take(100) {
+                            ui.monospace(path.display().to_string());
+                        }
+                        if paths.len() > 100 {
+                            ui.label(format!("…and {} more", paths.len() - 100));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel (Esc)").clicked() {
+                            cancel = true;
+                        }
+                        let button = egui::Button::new(
+                            egui::RichText::new(format!("🗑 Move {} to trash", paths.len()))
+                                .color(egui::Color32::WHITE)
+                                .strong(),
+                        )
+                        .fill(egui::Color32::from_rgb(180, 40, 40));
+                        if ui.add(button).clicked() {
+                            confirm = true;
+                        }
+                    });
+                });
+            if cancel {
+                self.pending_delete = None;
+            } else if confirm {
+                self.pending_delete = None;
+                self.execute_delete(paths);
+            }
+        }
+
+        fn shortcuts_dialog(&mut self, ctx: &egui::Context) {
+            if !self.show_shortcuts {
+                return;
+            }
+            let mut open = true;
+            egui::Window::new("Keyboard shortcuts")
+                .open(&mut open)
+                .collapsible(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    egui::Grid::new("shortcuts").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                        for (keys, action) in [
+                            ("Ctrl+O", "Add folder(s)"),
+                            ("Ctrl+Enter / F5", "Scan"),
+                            ("Esc", "Stop scan / close dialog"),
+                            ("↑ / ↓", "Select previous / next file"),
+                            ("K", "Keep selected copy"),
+                            ("Delete", "Delete selected duplicate (confirm)"),
+                            ("Ctrl+Shift+D", "Delete all duplicates (confirm)"),
+                            ("Ctrl+Shift+X", "Toggle default excludes (.git, …)"),
+                            ("Ctrl+E", "Export JSON"),
+                            ("F1", "This shortcuts list"),
+                        ] {
+                            ui.monospace(keys);
+                            ui.label(action);
+                            ui.end_row();
+                        }
+                    });
+                });
+            self.show_shortcuts = open;
+        }
+
         fn controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.heading("Folders to scan");
             ui.add_space(4.0);
@@ -558,6 +904,14 @@ mod app {
                 ui.end_row();
             });
             ui.checkbox(&mut self.follow_symlinks, "Follow symlinks");
+            ui.checkbox(
+                &mut self.exclude_defaults,
+                "Exclude .git / node_modules / target / caches",
+            )
+            .on_hover_text(format!(
+                "Skip these directories by default (Ctrl+Shift+X): {}",
+                DEFAULT_EXCLUDES.join(", ")
+            ));
 
             ui.separator();
             ui.horizontal(|ui| {
@@ -647,10 +1001,50 @@ mod app {
             });
             ui.label(
                 egui::RichText::new(
-                    "Exports contain groups, sizes, wasted bytes, SHA-256 and paths. \
-                     dupefinder never deletes, moves or modifies files — removing \
-                     copies is always your decision.",
+                    "Exports contain groups, sizes, wasted bytes, SHA-256 and paths.",
                 )
+                .weak()
+                .small(),
+            );
+            ui.separator();
+            ui.heading("Delete duplicates");
+            ui.add_space(4.0);
+            let plan = self.delete_all_plan();
+            let plan_bytes: u64 = self.report.as_ref().map_or(0, |report| {
+                report
+                    .groups
+                    .iter()
+                    .map(|g| g.size * g.paths.iter().filter(|p| plan.contains(p)).count() as u64)
+                    .sum()
+            });
+            let delete_all = egui::Button::new(
+                egui::RichText::new(format!(
+                    "🗑 Delete all duplicates ({})",
+                    plan.len()
+                ))
+                .strong(),
+            )
+            .min_size(egui::vec2(240.0, 36.0));
+            if ui
+                .add_enabled(!plan.is_empty() && !self.scanning, delete_all)
+                .on_hover_text(
+                    "Trash every copy except each group's Keep choice                      (Ctrl+Shift+D). Asks for confirmation first.",
+                )
+                .clicked()
+            {
+                self.pending_delete = Some(PendingDelete::All);
+            }
+            ui.label(
+                egui::RichText::new(if plan.is_empty() {
+                    "Scan first — then pick a Keep copy per group (radio / K)                      and delete single copies, or all of them at once.                      Deleted files go to the trash/recycle bin."
+                        .to_string()
+                } else {
+                    format!(
+                        "Keeps 1 copy per group, trashes {} file(s) ({}) after                          confirmation. Recoverable from trash/recycle bin.",
+                        plan.len(),
+                        human_bytes(plan_bytes)
+                    )
+                })
                 .weak()
                 .small(),
             );
@@ -667,6 +1061,7 @@ mod app {
                     ui.label("1. Add folders on the left (or launch with paths: dupefinder --gui ~/Pictures)");
                     ui.label("2. Optionally set a minimum size and directories to exclude");
                     ui.label("3. Press Scan — results appear here, largest wasted space first");
+                    ui.label("4. Pick a Keep copy per group, then Delete single copies or Delete all duplicates");
                     ui.add_space(16.0);
                     ui.label(
                         egui::RichText::new(
@@ -758,6 +1153,9 @@ mod app {
             } else {
                 let mut copy_path: Option<String> = None;
                 let mut reveal_path: Option<PathBuf> = None;
+                let mut keep_choice: Option<(String, PathBuf)> = None;
+                let mut delete_one: Option<PathBuf> = None;
+                let mut select_path: Option<PathBuf> = None;
                 egui::ScrollArea::both()
                     .id_salt("results")
                     .auto_shrink([false, false])
@@ -785,16 +1183,59 @@ mod app {
                                     ui.monospace(&group.hash[..group.hash.len().min(12)])
                                         .on_hover_text(&group.hash);
                                     ui.vertical(|ui| {
+                                        let keep = keep_path(group, &self.keep_by_hash);
                                         for path in &group.paths {
+                                            let is_keep = *path == keep;
                                             ui.horizontal(|ui| {
+                                                if ui
+                                                    .radio(is_keep, "Keep")
+                                                    .on_hover_text(
+                                                        "Keep this copy; the others can be deleted (K)",
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    keep_choice =
+                                                        Some((group.hash.clone(), path.clone()));
+                                                }
                                                 let text = path.display().to_string();
-                                                ui.monospace(truncate_middle(&text, 78))
-                                                    .on_hover_text(&text);
+                                                let label = if is_keep {
+                                                    egui::RichText::new(truncate_middle(&text, 64))
+                                                        .monospace()
+                                                        .strong()
+                                                        .color(egui::Color32::from_rgb(90, 200, 120))
+                                                } else {
+                                                    egui::RichText::new(truncate_middle(&text, 64))
+                                                        .monospace()
+                                                };
+                                                if ui
+                                                    .selectable_label(
+                                                        self.selected.as_ref() == Some(path),
+                                                        label,
+                                                    )
+                                                    .on_hover_text(&text)
+                                                    .clicked()
+                                                {
+                                                    select_path = Some(path.clone());
+                                                }
                                                 if ui.small_button("Copy").clicked() {
                                                     copy_path = Some(text);
                                                 }
                                                 if ui.small_button("Reveal").clicked() {
                                                     reveal_path = Some(path.clone());
+                                                }
+                                                if ui
+                                                    .add_enabled(
+                                                        !is_keep,
+                                                        egui::Button::new("🗑 Delete").small(),
+                                                    )
+                                                    .on_hover_text(if is_keep {
+                                                        "Kept copy — choose another Keep first"
+                                                    } else {
+                                                        "Move this duplicate to trash (asks first)"
+                                                    })
+                                                    .clicked()
+                                                {
+                                                    delete_one = Some(path.clone());
                                                 }
                                             });
                                         }
@@ -813,6 +1254,17 @@ mod app {
                             );
                         }
                     });
+                if let Some((hash, path)) = keep_choice {
+                    self.status = format!("Keeping {}", path.display());
+                    self.keep_by_hash.insert(hash, path);
+                }
+                if let Some(path) = select_path {
+                    self.selected = Some(path);
+                }
+                if let Some(path) = delete_one {
+                    self.selected = Some(path.clone());
+                    self.pending_delete = Some(PendingDelete::Single(path));
+                }
                 if let Some(text) = copy_path {
                     ctx.copy_text(text.clone());
                     self.status = format!("Copied {text}");
@@ -926,6 +1378,60 @@ mod tests {
         assert_eq!(visible_group_indices(&report, SortMode::Wasted, "PHOTOS"), vec![1]);
         assert_eq!(visible_group_indices(&report, SortMode::Wasted, "aaaa"), vec![0]);
         assert!(visible_group_indices(&report, SortMode::Wasted, "nope").is_empty());
+    }
+
+    #[test]
+    fn keep_choice_and_deletion_plan_never_touch_kept_copy() {
+        let report = report();
+        // Default: first path of each group is kept.
+        let plan = deletion_plan(&report, &HashMap::new());
+        assert_eq!(
+            plan,
+            vec![
+                PathBuf::from("/data/y.txt"),
+                PathBuf::from("/photos/b.jpg"),
+                PathBuf::from("/photos/c.jpg"),
+                PathBuf::from("/photos/d.jpg"),
+            ]
+        );
+        // Choosing the other copy flips which file would be deleted.
+        let mut keep = HashMap::new();
+        keep.insert("aaaa".to_string(), PathBuf::from("/data/y.txt"));
+        // A stale choice (path no longer in the group) falls back to first.
+        keep.insert("bbbb".to_string(), PathBuf::from("/photos/gone.jpg"));
+        let plan = deletion_plan(&report, &keep);
+        assert!(plan.contains(&PathBuf::from("/data/x.txt")));
+        assert!(!plan.contains(&PathBuf::from("/data/y.txt")));
+        assert!(!plan.contains(&PathBuf::from("/photos/a.jpg")));
+    }
+
+    #[test]
+    fn apply_deletions_drops_finished_groups_and_updates_stats() {
+        let mut report = report();
+        let deleted: HashSet<PathBuf> = [
+            PathBuf::from("/data/y.txt"),
+            PathBuf::from("/photos/b.jpg"),
+            PathBuf::from("/photos/c.jpg"),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(apply_deletions(&mut report, &deleted), 3);
+        // Group 0 now has one copy -> gone; group 1 keeps a + d.
+        assert_eq!(report.groups.len(), 1);
+        assert_eq!(report.stats.duplicate_groups, 1);
+        assert_eq!(report.stats.duplicate_files, 2);
+        assert_eq!(report.stats.wasted_bytes, 50);
+    }
+
+    #[test]
+    fn default_excludes_merge_without_duplicates() {
+        let user = vec![".git".to_string(), "custom".to_string()];
+        let merged = effective_excludes(&user, true);
+        assert_eq!(merged[..2], [".git", "custom"]);
+        assert!(merged.iter().any(|name| name == "node_modules"));
+        assert_eq!(merged.iter().filter(|name| *name == ".git").count(), 1);
+        assert_eq!(effective_excludes(&user, false), user);
+        assert!(DEFAULT_EXCLUDES.contains(&".git"));
     }
 
     #[test]

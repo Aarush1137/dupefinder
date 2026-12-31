@@ -1,10 +1,10 @@
 # dupefinder
 
-> Find duplicate files in seconds — without ever deleting anything.
+> Find duplicate files in seconds — keep one copy, trash the rest.
 
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-35%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-38%20passing-brightgreen)](#development)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](#installation)
 
 ![Animated dupefinder demo — CLI scan, then GUI scan (illustration)](assets/demo-animated.svg)
@@ -30,13 +30,15 @@ Measured locally on the release build (indicative, not a lab benchmark):
 |---|---|---|
 | 2,200 same-size files / 138 MiB, 200 true duplicate pairs | ~1.0 s | only 400 files fully hashed |
 
-A fast, **report-only** duplicate file finder written in Rust, with a
-command-line interface, an interactive terminal UI, and a desktop GUI
-(eframe/egui).
+A fast duplicate file finder written in Rust, with a command-line
+interface, an interactive terminal UI, and a desktop GUI (eframe/egui).
 
 dupefinder finds files with identical contents, groups them, and tells you
-how much space the redundant copies waste. It **never deletes, moves, or
-modifies anything** — what to remove is always your decision.
+how much space the redundant copies waste. The CLI/TUI are report-only;
+in the **GUI** you pick which copy to **Keep** in each group and delete
+single duplicates — or all of them at once — after a confirmation dialog.
+Deleted files move to the OS **trash/recycle bin** (recoverable), and the
+kept copy can never be deleted, so a group never loses its last copy.
 
 ## Features
 
@@ -52,11 +54,19 @@ modifies anything** — what to remove is always your decision.
   a detail pane, or a desktop GUI (`--gui`, eframe/egui) with a native
   folder picker, progress bar, sortable/filterable results table and
   one-click JSON/CSV export — modelled on dupeGuru / CCleaner Duplicate
-  Finder, minus the delete button.
+  Finder.
+- **Safe GUI deletion**: a **Keep** radio per group (first copy by
+  default, `K` for the selected file), a **🗑 Delete** button on every
+  other copy, and **Delete all duplicates** (`Ctrl+Shift+D`) after
+  scanning. Both ask for confirmation (count, size, file list) and move
+  files to the trash/recycle bin — never a permanent unlink.
 - **Multiple roots**, `--exclude` for directory names like `.git` or
   `node_modules`, `--min-size` filtering, optional symlink following.
+  The GUI also excludes `.git`, `.hg`, `.svn`, `node_modules`, `target`,
+  `__pycache__`, `.venv`, `venv`, `.cache`, `.next`, `.idea` and
+  `.vscode` by default (untick in Options / `Ctrl+Shift+X` to scan them).
 - **Light core dependencies**: `walkdir`, `rayon`, `ratatui`, `crossterm`;
-  the GUI adds `eframe`/`egui` + `rfd` behind the default `gui` feature
+  the GUI adds `eframe`/`egui` + `rfd` + `trash` behind the default `gui` feature
   (build with `--no-default-features` for a lean CLI/TUI-only binary).
   SHA-256, argument parsing, and JSON/CSV serialisation are implemented in
   the crate itself.
@@ -155,7 +165,7 @@ Group 2: 2 file(s) x 22 B (wasted 22 B, sha256 64058cd6d834…)
   /tmp/dupe-smoke/sub/b.txt
 
 2 duplicate group(s), 4 file(s), 195.3 KiB wasted if one copy of each is kept.
-Report only: dupefinder never deletes or modifies files.
+Report only: the CLI/TUI never delete or modify files (GUI deletion is opt-in, confirmed, to trash).
 ```
 
 ### TUI keys
@@ -190,21 +200,45 @@ CCleaner Duplicate Finder):
   no GTK is needed), plus a type-a-path field; duplicates are de-duplicated.
 - **Options**: minimum size (`1`, `10KB`, `1MiB`, …), exclude directory
   names (comma/space separated), thread count, follow-symlinks — the same
-  options as the CLI flags, pre-filled from any flags you passed.
+  options as the CLI flags, pre-filled from any flags you passed — plus
+  **Exclude .git / node_modules / target / caches** (on by default;
+  covers `.git`, `.hg`, `.svn`, `node_modules`, `target`, `__pycache__`,
+  `.venv`, `venv`, `.cache`, `.next`, `.idea`, `.vscode`).
 - **Scan**: runs on a worker thread with a live progress bar (stage,
   done/total, elapsed) and a **Stop** button; the window stays responsive
   and a cancelled scan shows clearly-labelled partial results.
   `Ctrl+Enter` also starts a scan.
 - **Results**: summary cards (groups, duplicate files, **wasted space**,
   scanned, pipeline counters) over a table of groups — copies, size each,
-  wasted, short SHA-256 (full hash on hover) and paths, each with
-  **Copy** and **Reveal** (open containing folder) buttons. Sort by
-  wasted/size/copies/path, filter by path or hash substring, and toggle
-  the unreadable-entries list.
+  wasted, short SHA-256 (full hash on hover) and paths. Every copy has a
+  **Keep** radio (the kept copy is green and cannot be deleted), plus
+  **Copy**, **Reveal** (open containing folder) and **🗑 Delete** buttons.
+  Sort by wasted/size/copies/path, filter by path or hash substring, and
+  toggle the unreadable-entries list.
+- **Delete**: delete one duplicate, or **🗑 Delete all duplicates (N)**
+  in the left panel to trash every non-Keep copy at once. Both open a
+  confirmation dialog listing the files and total size; confirmed files
+  move to the trash/recycle bin and disappear from the results.
 - **Export**: **Export JSON… / CSV… / text…** buttons with a native save
   dialog, writing exactly what `--json` / `--csv` / the text report emit.
-- Dark/light theme toggle. Still **report-only**: there is no delete,
-  move or rename action anywhere in the window.
+- Dark/light theme toggle.
+
+#### GUI hotkeys
+
+| Key | Action |
+|---|---|
+| `Ctrl+O` | Add folder(s) |
+| `Ctrl+Enter` / `F5` | Scan |
+| `Esc` | Stop scan / close dialog |
+| `↑` / `↓` | Select previous / next file |
+| `K` | Keep selected copy |
+| `Delete` | Delete selected duplicate (confirmation) |
+| `Ctrl+Shift+D` | Delete all duplicates (confirmation) |
+| `Ctrl+Shift+X` | Toggle default excludes (`.git`, …) |
+| `Ctrl+E` | Export JSON |
+| `F1` | Shortcuts list |
+
+Hotkeys are ignored while you are typing in a text field (except `Esc`).
 
 The GUI is behind the default `gui` Cargo feature. For a CLI/TUI-only
 build: `cargo build --release --no-default-features` (then `--gui`
@@ -288,11 +322,12 @@ benchmark claim.
 
 ## Safety
 
-- **Read-only by design.** There is no delete/move/rename code path in the
-  crate — the CLI, the TUI, the GUI, and the library only ever open files
-  for reading (the GUI's strongest actions are Copy path / Reveal folder /
-  Export report). "Wasted bytes" is informational: it is the space you *could*
-  reclaim by keeping one copy, if you choose to.
+- **Deletion is GUI-only, confirmed, and recoverable.** The CLI, TUI and
+  library only ever read files. In the GUI, the kept copy of each group
+  has no enabled Delete button, single and delete-all actions both show
+  a confirmation dialog (file list + total size), and confirmed files
+  move to the OS trash/recycle bin via the `trash` crate — never a
+  permanent unlink. Scanning itself never modifies anything.
 - **No false duplicates.** A group is reported only when full SHA-256
   digests match (for small files the sampled stage already covers every
   byte). Same size or same sampled windows alone are never enough.
@@ -320,7 +355,7 @@ MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Aarush Jain.
 ## Development
 
 ```sh
-cargo test            # 35 tests
+cargo test            # 38 tests
 cargo build --release
 cargo clippy --all-targets   # if clippy is installed
 ```

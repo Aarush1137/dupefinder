@@ -1,7 +1,7 @@
 pkgname=dupefinder
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
-pkgdesc="Find duplicate files fast — report-only, never deletes"
+pkgdesc="Find duplicate files fast — keep one copy, trash the rest"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Aarush1137/dupefinder"
 license=('MIT')

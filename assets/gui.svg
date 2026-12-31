@@ -9,9 +9,9 @@
 <rect x="820" y="10" width="344" height="26" rx="13" fill="#3a2c14" stroke="#d29922" />
 <text x="992" y="28" fill="#e8b34b" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="bold" text-anchor="middle" >MOCKUP — illustration, not a screenshot</text>
 <text x="24" y="86" fill="#ffffff" font-family="Inter,system-ui,sans-serif" font-size="26" font-weight="bold" text-anchor="start" >dupefinder</text>
-<text x="190" y="86" fill="#9aa7b8" font-family="Inter,system-ui,sans-serif" font-size="15" font-weight="normal" text-anchor="start" >Find duplicate files — report-only, never deletes</text>
+<text x="190" y="86" fill="#9aa7b8" font-family="Inter,system-ui,sans-serif" font-size="15" font-weight="normal" text-anchor="start" >Keep one copy — trash the rest (confirmed)</text>
 <rect x="1010" y="60" width="146" height="34" rx="8" fill="#2b323f" stroke="#3d4657" />
-<text x="1083" y="82" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="middle" >☀ Light   v0.3.0</text>
+<text x="1083" y="82" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="middle" >☀ Light   v0.4.0</text>
 <rect x="16" y="110" width="330" height="592" rx="12" fill="#222833" stroke="#333c4d" />
 <text x="36" y="142" fill="#fff" font-family="Inter,system-ui,sans-serif" font-size="18" font-weight="bold" text-anchor="start" >Folders to scan</text>
 <rect x="36" y="156" width="290" height="32" rx="7" fill="#1b1f27" stroke="#333c4d" />
@@ -87,7 +87,7 @@
 <text x="800" y="296" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Pictures/trip/video.mp4</text>
 <text x="800" y="320" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Downloads/video (1).mp4</text>
 <text x="800" y="344" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Documents/backup/video.mp4</text>
-<text x="1148" y="296" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >Copy · Reveal</text>
+<text x="1148" y="296" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >◉ Keep · 🗑 Delete</text>
 <text x="386" y="404" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >2</text>
 <text x="436" y="404" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >2</text>
 <text x="492" y="404" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >195.3 MiB</text>
@@ -95,7 +95,7 @@
 <text x="692" y="404" fill="#9aa7b8" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >95e0fe394fbb</text>
 <text x="800" y="404" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Downloads/big1.bin</text>
 <text x="800" y="428" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Downloads/sub/big2.bin</text>
-<text x="1148" y="404" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >Copy · Reveal</text>
+<text x="1148" y="404" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >◉ Keep · 🗑 Delete</text>
 <rect x="378" y="464" width="774" height="98" rx="8" fill="#262d39" />
 <text x="386" y="488" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >3</text>
 <text x="436" y="488" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >4</text>
@@ -105,7 +105,7 @@
 <text x="800" y="488" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Pictures/IMG_2041.jpg</text>
 <text x="800" y="512" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Pictures/copy/IMG_2041.jpg</text>
 <text x="800" y="536" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >+ 2 more…</text>
-<text x="1148" y="488" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >Copy · Reveal</text>
+<text x="1148" y="488" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >◉ Keep · 🗑 Delete</text>
 <text x="386" y="596" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >4</text>
 <text x="436" y="596" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >2</text>
 <text x="492" y="596" fill="#e6edf3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >22.0 MiB</text>
@@ -113,8 +113,8 @@
 <text x="692" y="596" fill="#9aa7b8" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >64058cd6d834</text>
 <text x="800" y="596" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Documents/report.pdf</text>
 <text x="800" y="620" fill="#c9d4e3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="13" font-weight="normal" text-anchor="start" >~/Desktop/report-final.pdf</text>
-<text x="1148" y="596" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >Copy · Reveal</text>
+<text x="1148" y="596" fill="#7ee787" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="normal" text-anchor="end" >◉ Keep · 🗑 Delete</text>
 <rect x="0" y="716" width="1180" height="44" rx="0" fill="#242a35" />
 <text x="24" y="744" fill="#c9d4e3" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="normal" text-anchor="start" >128 group(s) · 341 duplicate file(s) · 2.4 GiB wasted · 18,204 file(s) scanned</text>
-<text x="1156" y="744" fill="#9aa7b8" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="normal" text-anchor="end" >last scan 3.2s · nothing is ever deleted</text>
+<text x="1156" y="744" fill="#9aa7b8" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="normal" text-anchor="end" >last scan 3.2s · K keep · Del delete · F1 shortcuts</text>
 </svg>

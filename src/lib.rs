@@ -1,4 +1,4 @@
-//! dupefinder — a fast, report-only duplicate file finder (CLI, TUI and GUI).
+//! dupefinder — a fast duplicate file finder (CLI, TUI and GUI).
 //!
 //! The library exposes the whole engine so it can be embedded or tested
 //! without the CLI:
@@ -20,8 +20,9 @@
 //!    middle / tail windows (≤ 24 KiB read per file).
 //! 3. **Full SHA-256** — only survivors are read end to end.
 //!
-//! Stages 2–3 run in parallel via rayon. Nothing in this crate deletes,
-//! moves or modifies files; it only reports.
+//! Stages 2–3 run in parallel via rayon. The engine only reads files;
+//! deletion exists solely in the GUI, behind Keep selection + confirmation,
+//! and moves files to the OS trash/recycle bin.
 
 pub mod cli;
 pub mod finder;

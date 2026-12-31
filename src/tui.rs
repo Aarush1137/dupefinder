@@ -3,7 +3,7 @@
 //! Layout: a header, a stats strip, then a split view — duplicate groups
 //! on the left (scrollable, selectable), the selected group's file paths
 //! on the right — and a footer with the key bindings. The TUI is purely a
-//! viewer: like the rest of dupefinder it never deletes or modifies files.
+//! viewer: the TUI never deletes or modifies files (deletion is GUI-only).
 
 use std::io::{self, Stdout};
 

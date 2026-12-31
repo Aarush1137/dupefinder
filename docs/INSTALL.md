@@ -1,6 +1,6 @@
 # Installing dupefinder
 
-Find duplicate files fast — report-only, never deletes.
+Find duplicate files fast — keep one copy, trash the rest (GUI, confirmed).
 
 ## One-liner (Linux/macOS)
 ```sh
