@@ -1,0 +1,32 @@
+[package]
+name = "dupefinder"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "Fast, report-only duplicate file finder with a CLI and TUI"
+license = "MIT"
+repository = "https://github.com/Aarush1137/dupefinder"
+homepage = "https://github.com/Aarush1137/dupefinder"
+readme = "README.md"
+authors = ["Aarush Jain"]
+keywords = ["duplicate", "files", "cli", "tui"]
+categories = ["command-line-utilities", "filesystem"]
+
+[lib]
+name = "dupefinder"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dupefinder"
+path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.28"
+ratatui = "0.29"
+rayon = "1.10"
+walkdir = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
