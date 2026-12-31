@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="290" viewBox="0 0 860 290" role="img" aria-label="dupefinder demo">
+<rect width="860" height="290" rx="12" fill="#0d1117"/>
+<circle cx="24" cy="24" r="6" fill="#f85149"/><circle cx="46" cy="24" r="6" fill="#d29922"/><circle cx="68" cy="24" r="6" fill="#3fb950"/>
+<text x="92" y="29" fill="#8b949e" font-family="ui-monospace,monospace" font-size="13">dupefinder — demo</text>
+<text x="24" y="64" fill="#7ee787" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">$ dupefinder ~/Downloads<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="0.00s" fill="freeze"/></text>
+<text x="24" y="86" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">Scanned 5 file(s) (390.7 KiB) in 1 root(s)<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="0.45s" fill="freeze"/></text>
+<text x="24" y="108" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">Pipeline: 4 size candidate(s) -&gt; 4 sampled -&gt; 2 fully hashed<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="0.90s" fill="freeze"/></text>
+<text x="24" y="130" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0"><animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="1.35s" fill="freeze"/></text>
+<text x="24" y="152" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">Group 1: 2 file(s) x 195.3 KiB (wasted 195.3 KiB)<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="1.80s" fill="freeze"/></text>
+<text x="24" y="174" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">  ~/Downloads/big1.bin<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="2.25s" fill="freeze"/></text>
+<text x="24" y="196" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">  ~/Downloads/sub/big2.bin<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="2.70s" fill="freeze"/></text>
+<text x="24" y="218" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0"><animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="3.15s" fill="freeze"/></text>
+<text x="24" y="240" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">2 duplicate group(s), 195.3 KiB wasted.<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="3.60s" fill="freeze"/></text>
+<text x="24" y="262" fill="#e6edf3" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" opacity="0">Report only: never deletes or modifies files.<animate attributeName="opacity" values="0;1;1" keyTimes="0;0.05;1" dur="8s" begin="4.05s" fill="freeze"/></text>
+</svg>
