@@ -4,16 +4,19 @@
 
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-30%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-35%20passing-brightgreen)](#development)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](#installation)
 
-![dupefinder demo](assets/demo.svg)
+![Animated dupefinder demo — CLI scan, then GUI scan (illustration)](assets/demo-animated.svg)
+
+*Animated demo (illustration, not a screen recording): the CLI report, then
+the GUI scanning with a progress bar and results table.*
 
 ## Why dupefinder?
 
 Mainstream tools for this job are slow, memory-hungry, or unsafe. dupefinder is a
-small, fast Rust binary with a CLI for scripting and a terminal UI for humans —
-no runtime, no daemon, no account, works offline.
+small, fast Rust binary with a CLI for scripting, a terminal UI, and a
+desktop GUI for humans — no runtime, no daemon, no account, works offline.
 
 ## Architecture
 
@@ -28,7 +31,8 @@ Measured locally on the release build (indicative, not a lab benchmark):
 | 2,200 same-size files / 138 MiB, 200 true duplicate pairs | ~1.0 s | only 400 files fully hashed |
 
 A fast, **report-only** duplicate file finder written in Rust, with a
-command-line interface and an interactive terminal UI.
+command-line interface, an interactive terminal UI, and a desktop GUI
+(eframe/egui).
 
 dupefinder finds files with identical contents, groups them, and tells you
 how much space the redundant copies waste. It **never deletes, moves, or
@@ -43,12 +47,17 @@ modifies anything** — what to remove is always your decision.
   3. full SHA-256 only for files that survive both stages.
 - **Parallel hashing** with [rayon](https://docs.rs/rayon) across all CPUs
   (or `--threads N`).
-- **CLI + TUI**: plain-text report, `--json` / `--csv` export, or a
+- **CLI + TUI + GUI**: plain-text report, `--json` / `--csv` export, a
   [ratatui](https://ratatui.rs) interface with a scrollable group list and
-  a detail pane.
+  a detail pane, or a desktop GUI (`--gui`, eframe/egui) with a native
+  folder picker, progress bar, sortable/filterable results table and
+  one-click JSON/CSV export — modelled on dupeGuru / CCleaner Duplicate
+  Finder, minus the delete button.
 - **Multiple roots**, `--exclude` for directory names like `.git` or
   `node_modules`, `--min-size` filtering, optional symlink following.
-- **Light dependencies**: `walkdir`, `rayon`, `ratatui`, `crossterm`.
+- **Light core dependencies**: `walkdir`, `rayon`, `ratatui`, `crossterm`;
+  the GUI adds `eframe`/`egui` + `rfd` behind the default `gui` feature
+  (build with `--no-default-features` for a lean CLI/TUI-only binary).
   SHA-256, argument parsing, and JSON/CSV serialisation are implemented in
   the crate itself.
 - **Library + binary**: the engine is usable from other Rust code
@@ -69,7 +78,7 @@ Windows, Homebrew/Scoop/AUR/Nix and checksum verification: [docs/INSTALL.md](doc
 
 ## Installation
 
-Requires a Rust toolchain (1.74+):
+Requires a Rust toolchain (1.76+):
 
 ```sh
 git clone <this-repo>
@@ -93,6 +102,10 @@ dupefinder ~/Downloads
 # Scan several roots at once
 dupefinder ~/Documents ~/Desktop ~/Pictures
 
+# Desktop GUI (folders optional — pick them in the window)
+dupefinder --gui
+dupefinder --gui --min-size 1MiB --exclude .git ~/Pictures ~/Downloads
+
 # Interactive TUI
 dupefinder --tui ~/Pictures
 
@@ -108,6 +121,7 @@ dupefinder --min-size 1MiB --exclude .git --exclude node_modules --exclude targe
 
 | Option | Description |
 |---|---|
+| `--gui` | Open the desktop GUI; any dirs/options given pre-fill the window (dirs optional) |
 | `--tui` | Open the interactive terminal UI after scanning |
 | `--json` | Emit the report as JSON |
 | `--csv` | Emit CSV, one row per duplicate file |
@@ -120,7 +134,10 @@ dupefinder --min-size 1MiB --exclude .git --exclude node_modules --exclude targe
 
 Exit code is `0` on a successful scan whether or not duplicates were
 found (this is a reporting tool), `2` for usage errors, `1` for
-output/TUI failures.
+output/TUI/GUI failures. `--gui` cannot be combined with `--tui`,
+`--json`/`--csv` or `--output` (export from inside the GUI instead).
+Plain CLI behaviour is unchanged: with no `--gui`, at least one directory
+is required.
 
 ### Example output
 
@@ -154,6 +171,49 @@ The left pane lists groups (copies × size, wasted space, short hash); the
 right pane shows the selected group's paths and full SHA-256. A header and
 stats strip stay visible, and the footer repeats the key bindings.
 
+### GUI
+
+```sh
+dupefinder --gui                       # pick folders in the window
+dupefinder --gui ~/Pictures ~/Downloads
+```
+
+![dupefinder GUI mockup (illustration, not a screenshot)](assets/gui.svg)
+
+*GUI mockup — an illustration of the window layout, not a real screenshot.*
+
+The window follows the layout of mainstream duplicate finders (dupeGuru,
+CCleaner Duplicate Finder):
+
+- **Folders**: native multi-folder/file picker (via
+  [rfd](https://docs.rs/rfd); on Linux it talks to xdg-desktop-portal, so
+  no GTK is needed), plus a type-a-path field; duplicates are de-duplicated.
+- **Options**: minimum size (`1`, `10KB`, `1MiB`, …), exclude directory
+  names (comma/space separated), thread count, follow-symlinks — the same
+  options as the CLI flags, pre-filled from any flags you passed.
+- **Scan**: runs on a worker thread with a live progress bar (stage,
+  done/total, elapsed) and a **Stop** button; the window stays responsive
+  and a cancelled scan shows clearly-labelled partial results.
+  `Ctrl+Enter` also starts a scan.
+- **Results**: summary cards (groups, duplicate files, **wasted space**,
+  scanned, pipeline counters) over a table of groups — copies, size each,
+  wasted, short SHA-256 (full hash on hover) and paths, each with
+  **Copy** and **Reveal** (open containing folder) buttons. Sort by
+  wasted/size/copies/path, filter by path or hash substring, and toggle
+  the unreadable-entries list.
+- **Export**: **Export JSON… / CSV… / text…** buttons with a native save
+  dialog, writing exactly what `--json` / `--csv` / the text report emit.
+- Dark/light theme toggle. Still **report-only**: there is no delete,
+  move or rename action anywhere in the window.
+
+The GUI is behind the default `gui` Cargo feature. For a CLI/TUI-only
+build: `cargo build --release --no-default-features` (then `--gui`
+prints a clear "built without GUI" error instead of opening a window).
+On Linux, building the GUI needs the Wayland/xkbcommon development
+libraries (e.g. `libwayland-dev libxkbcommon-dev` on Debian/Ubuntu);
+running it needs a Wayland or X11 session and, for the file dialogs,
+xdg-desktop-portal.
+
 ## Architecture
 
 ```
@@ -165,6 +225,7 @@ src/
   hash.rs     Streaming SHA-256 + sampled/full file hashing
   report.rs   Text / JSON / CSV rendering with proper escaping
   tui.rs      ratatui + crossterm interface (viewer only)
+  gui.rs      eframe/egui desktop GUI (feature `gui`, default on)
 tests/
   integration.rs   End-to-end tests on real temp files
 ```
@@ -228,8 +289,9 @@ benchmark claim.
 ## Safety
 
 - **Read-only by design.** There is no delete/move/rename code path in the
-  crate — the CLI, the TUI, and the library only ever open files for
-  reading. "Wasted bytes" is informational: it is the space you *could*
+  crate — the CLI, the TUI, the GUI, and the library only ever open files
+  for reading (the GUI's strongest actions are Copy path / Reveal folder /
+  Export report). "Wasted bytes" is informational: it is the space you *could*
   reclaim by keeping one copy, if you choose to.
 - **No false duplicates.** A group is reported only when full SHA-256
   digests match (for small files the sampled stage already covers every
@@ -248,6 +310,7 @@ benchmark claim.
 ```sh
 cargo test            # unit + integration + doc tests
 cargo build --release
+cargo build --release --no-default-features   # CLI/TUI only, no GUI deps
 ```
 
 ## License
@@ -257,7 +320,7 @@ MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Aarush Jain.
 ## Development
 
 ```sh
-cargo test            # 30 tests
+cargo test            # 35 tests
 cargo build --release
 cargo clippy --all-targets   # if clippy is installed
 ```

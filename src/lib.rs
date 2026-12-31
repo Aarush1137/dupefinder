@@ -1,4 +1,4 @@
-//! dupefinder — a fast, report-only duplicate file finder.
+//! dupefinder — a fast, report-only duplicate file finder (CLI, TUI and GUI).
 //!
 //! The library exposes the whole engine so it can be embedded or tested
 //! without the CLI:
@@ -25,9 +25,13 @@
 
 pub mod cli;
 pub mod finder;
+pub mod gui;
 pub mod hash;
 pub mod report;
 pub mod tui;
 
-pub use finder::{find_duplicates, DuplicateGroup, ScanError, ScanOptions, ScanReport, ScanStats};
+pub use finder::{
+    find_duplicates, find_duplicates_with_progress, DuplicateGroup, ScanError, ScanOptions,
+    ScanProgress, ScanReport, ScanStage, ScanStats,
+};
 pub use report::{format_csv, format_json, format_text, human_bytes};

@@ -1,15 +1,15 @@
 [package]
 name = "dupefinder"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
-rust-version = "1.74"
-description = "Fast, report-only duplicate file finder with a CLI and TUI"
+rust-version = "1.76"
+description = "Fast, report-only duplicate file finder with a CLI, TUI and GUI"
 license = "MIT"
 repository = "https://github.com/Aarush1137/dupefinder"
 homepage = "https://github.com/Aarush1137/dupefinder"
 readme = "README.md"
 authors = ["Aarush Jain"]
-keywords = ["duplicate", "files", "cli", "tui"]
+keywords = ["duplicate", "files", "cli", "tui", "gui"]
 categories = ["command-line-utilities", "filesystem"]
 
 [lib]
@@ -20,11 +20,22 @@ path = "src/lib.rs"
 name = "dupefinder"
 path = "src/main.rs"
 
+[features]
+default = ["gui"]
+# Desktop GUI (eframe/egui + native file dialogs via rfd). Build with
+# --no-default-features for a lean CLI/TUI-only binary.
+gui = ["dep:eframe", "dep:rfd"]
+
 [dependencies]
 crossterm = "0.28"
 ratatui = "0.29"
 rayon = "1.10"
 walkdir = "2"
+# rfd on Linux: use the xdg-desktop-portal backend (no GTK dev libraries
+# needed) with its async-std runtime — both features are required together.
+# macOS/Windows use their native dialogs either way.
+eframe = { version = "0.29", optional = true }
+rfd = { version = "0.15", optional = true, default-features = false, features = ["xdg-portal", "async-std"] }
 
 [profile.release]
 lto = "thin"

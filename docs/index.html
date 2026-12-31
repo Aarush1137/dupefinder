@@ -4,16 +4,22 @@
 <body><div class="wrap"><nav><strong>dupefinder</strong><span><a href="https://github.com/Aarush1137/dupefinder">GitHub</a> · <a href="https://aarush1137.github.io/portfolio/">Portfolio</a> · MIT</span></nav>
 <h1>dupefinder</h1><p class="tag">Find duplicate files in seconds — without ever deleting anything.</p>
 <p><a class="btn" href="https://github.com/Aarush1137/dupefinder">Get it on GitHub</a><a class="btn btn2" href="#install">Install</a></p>
-<img src="assets/demo.svg" alt="dupefinder terminal demo">
-<h2>Why dupefinder?</h2><p class="mut">Mainstream tools for this job are slow, memory-hungry, or unsafe. dupefinder is a small, fast Rust binary with a CLI for scripting and a terminal UI for humans — no runtime, no daemon, no account, works offline on Linux, macOS and Windows.</p>
-<div class="grid"><div class="card">Three-stage pipeline: size → sampled hash → full SHA-256</div><div class="card">Parallel hashing with rayon across all CPUs</div><div class="card">CLI + ratatui TUI, JSON/CSV export</div><div class="card">Report-only: never deletes, moves or modifies</div></div>
+<img src="assets/demo-animated.svg" alt="Animated dupefinder demo illustration: CLI scan, then GUI scan with progress bar and results">
+<p class="mut"><em>Animated demo (illustration, not a screen recording): the CLI report, then the GUI scanning with a progress bar and results table.</em></p>
+<h2>Why dupefinder?</h2><p class="mut">Mainstream tools for this job are slow, memory-hungry, or unsafe. dupefinder is a small, fast Rust binary with a CLI for scripting, a terminal UI, and a desktop GUI for humans — no runtime, no daemon, no account, works offline on Linux, macOS and Windows.</p>
+<div class="grid"><div class="card">Three-stage pipeline: size → sampled hash → full SHA-256</div><div class="card">Parallel hashing with rayon across all CPUs</div><div class="card">CLI + ratatui TUI + egui desktop GUI, JSON/CSV export</div><div class="card">Report-only: never deletes, moves or modifies</div></div>
 <h2>Benchmark</h2><div class="card"><strong>2,200 files / 138 MiB in ~1.0s — only 400 fully hashed</strong><p class="mut">Measured locally on the release build; indicative, not a lab benchmark.</p></div>
 <img src="assets/architecture.svg" alt="dupefinder architecture diagram">
 <h2 id="install">Install</h2><pre><code>git clone https://github.com/Aarush1137/dupefinder.git
 cd dupefinder
 cargo build --release
 ./target/release/dupefinder --help</code></pre>
-<h2>Usage</h2><pre><code>dupefinder ~/Downloads --json
+<h2>Desktop GUI</h2>
+<p class="mut">Prefer windows to terminals? <code>dupefinder --gui</code> opens a desktop app in the style of dupeGuru / CCleaner Duplicate Finder: native folder picker, minimum-size and exclude options, a Scan button with live progress (and Stop), summary cards with wasted space, a sortable/filterable results table with Copy/Reveal per path, and Export JSON/CSV buttons. Still report-only — there is no delete button. Any folders or flags you pass pre-fill the window: <code>dupefinder --gui --min-size 1MiB ~/Pictures</code>.</p>
+<img src="assets/gui.svg" alt="dupefinder GUI mockup illustration (not a real screenshot)">
+<p class="mut"><em>GUI mockup — an illustration of the window layout, not a real screenshot.</em></p>
+<h2>Usage</h2><pre><code>dupefinder --gui                  # desktop GUI, pick folders in the window
+dupefinder ~/Downloads --json
 dupefinder --tui ~/Photos</code></pre>
 <h2>About</h2><p class="mut">dupefinder is a free, open-source (MIT) Rust desktop application by <a href="https://aarush1137.github.io/portfolio/">Aarush Jain</a>. Source, issues and contributions: <a href="https://github.com/Aarush1137/dupefinder">github.com/Aarush1137/dupefinder</a>.</p>
 <footer class="mut">© Aarush Jain · MIT Licence · Built with Rust</footer></div></body></html>

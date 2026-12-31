@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use rayon::prelude::*;
 use walkdir::WalkDir;
@@ -103,6 +104,49 @@ pub struct ScanReport {
     pub groups: Vec<DuplicateGroup>,
     pub stats: ScanStats,
     pub errors: Vec<ScanError>,
+    /// True when the scan was cancelled part-way (see
+    /// [`find_duplicates_with_progress`]). Groups reported are still real
+    /// duplicates, but the scan may not have covered everything.
+    pub cancelled: bool,
+}
+
+/// Which pipeline stage a [`ScanProgress`] update comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanStage {
+    /// Walking the roots and grouping by size (total unknown).
+    Walking,
+    /// Sampled partial hashing of same-size candidates.
+    PartialHash,
+    /// Full SHA-256 of the survivors.
+    FullHash,
+}
+
+impl ScanStage {
+    pub fn label(self) -> &'static str {
+        match self {
+            ScanStage::Walking => "Walking folders",
+            ScanStage::PartialHash => "Sampled hashing",
+            ScanStage::FullHash => "Full SHA-256 hashing",
+        }
+    }
+}
+
+/// A progress update from a running scan, for UIs. `total` is `None`
+/// while walking (the file count isn't known until the walk finishes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanProgress {
+    pub stage: ScanStage,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+impl ScanProgress {
+    /// Completion fraction in `0.0..=1.0`, when a total is known.
+    pub fn fraction(&self) -> Option<f32> {
+        self.total
+            .filter(|&total| total > 0)
+            .map(|total| (self.done as f32 / total as f32).clamp(0.0, 1.0))
+    }
 }
 
 impl ScanReport {
@@ -116,13 +160,30 @@ impl ScanReport {
 /// Never panics on I/O problems and never modifies the filesystem:
 /// unreadable entries land in [`ScanReport::errors`] and the scan carries on.
 pub fn find_duplicates(roots: &[PathBuf], options: &ScanOptions) -> ScanReport {
+    find_duplicates_with_progress(roots, options, &AtomicBool::new(false), &|_| {})
+}
+
+/// Like [`find_duplicates`], but reports [`ScanProgress`] as it goes and
+/// stops early when `cancel` is set (the report then has
+/// `cancelled: true` and may be partial). The progress callback is called
+/// from worker threads, so it must be `Sync`; it is throttled (not called
+/// for every single file on huge scans).
+pub fn find_duplicates_with_progress(
+    roots: &[PathBuf],
+    options: &ScanOptions,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ScanProgress) + Sync),
+) -> ScanReport {
     let mut errors: Vec<ScanError> = Vec::new();
     let mut stats = ScanStats::default();
 
     // ---- Stage 1: walk + group by size ----------------------------------
     let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
     for root in roots {
-        collect_files(root, options, &mut stats, &mut by_size, &mut errors);
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        collect_files(root, options, cancel, progress, &mut stats, &mut by_size, &mut errors);
     }
     by_size.retain(|_, paths| paths.len() > 1);
     stats.size_candidates = by_size.values().map(|p| p.len() as u64).sum();
@@ -130,7 +191,7 @@ pub fn find_duplicates(roots: &[PathBuf], options: &ScanOptions) -> ScanReport {
     // Hashing stages run on a dedicated pool when a thread count is given,
     // otherwise on rayon's global pool.
     let run = |errors: &mut Vec<ScanError>, stats: &mut ScanStats| {
-        hash_stages(by_size, errors, stats)
+        hash_stages(by_size, cancel, progress, errors, stats)
     };
     let groups = match options.threads {
         Some(n) if n > 0 => match rayon::ThreadPoolBuilder::new().num_threads(n).build() {
@@ -149,6 +210,7 @@ pub fn find_duplicates(roots: &[PathBuf], options: &ScanOptions) -> ScanReport {
         groups,
         stats,
         errors,
+        cancelled: cancel.load(Ordering::Relaxed),
     }
 }
 
@@ -157,6 +219,8 @@ pub fn find_duplicates(roots: &[PathBuf], options: &ScanOptions) -> ScanReport {
 fn collect_files(
     root: &PathBuf,
     options: &ScanOptions,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ScanProgress) + Sync),
     stats: &mut ScanStats,
     by_size: &mut HashMap<u64, Vec<PathBuf>>,
     errors: &mut Vec<ScanError>,
@@ -189,6 +253,9 @@ fn collect_files(
                 .to_str()
                 .is_some_and(|name| options.exclude.iter().any(|x| x == name)))
     }) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
         match entry {
             Ok(entry) => {
                 let is_file = if options.follow_symlinks {
@@ -201,7 +268,14 @@ fn collect_files(
                 }
                 match entry.metadata() {
                     Ok(meta) => {
-                        record_file(entry.into_path(), meta.len(), options, stats, by_size)
+                        record_file(entry.into_path(), meta.len(), options, stats, by_size);
+                        if stats.files_scanned % 512 == 0 {
+                            progress(ScanProgress {
+                                stage: ScanStage::Walking,
+                                done: stats.files_scanned,
+                                total: None,
+                            });
+                        }
                     }
                     Err(e) => errors.push(ScanError {
                         path: entry.into_path(),
@@ -234,6 +308,8 @@ fn record_file(
 /// Stages 2 and 3: sampled hash, then full hash for the survivors.
 fn hash_stages(
     by_size: HashMap<u64, Vec<PathBuf>>,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ScanProgress) + Sync),
     errors: &mut Vec<ScanError>,
     stats: &mut ScanStats,
 ) -> Vec<DuplicateGroup> {
@@ -244,17 +320,13 @@ fn hash_stages(
         .collect();
     stats.partial_hashed = candidates.len() as u64;
 
-    let partial_results: Vec<Result<(u64, String, PathBuf), ScanError>> = candidates
-        .par_iter()
-        .map(|(size, path)| {
-            hash_file_sampled(path, *size)
-                .map(|hash| (*size, hash, path.clone()))
-                .map_err(|e| ScanError {
-                    path: path.clone(),
-                    message: e.to_string(),
-                })
-        })
-        .collect();
+    let partial_results = hash_in_parallel(
+        &candidates,
+        ScanStage::PartialHash,
+        cancel,
+        progress,
+        |size, path| hash_file_sampled(path, size),
+    );
 
     let mut by_partial: HashMap<(u64, String), Vec<PathBuf>> = HashMap::new();
     for result in partial_results {
@@ -279,17 +351,13 @@ fn hash_stages(
 
     // ---- Stage 3: full hash, in parallel ---------------------------------
     stats.full_hashed = needs_full.len() as u64;
-    let full_results: Vec<Result<(u64, String, PathBuf), ScanError>> = needs_full
-        .par_iter()
-        .map(|(size, path)| {
-            hash_file_full(path)
-                .map(|hash| (*size, hash, path.clone()))
-                .map_err(|e| ScanError {
-                    path: path.clone(),
-                    message: e.to_string(),
-                })
-        })
-        .collect();
+    let full_results = hash_in_parallel(
+        &needs_full,
+        ScanStage::FullHash,
+        cancel,
+        progress,
+        |_size, path| hash_file_full(path),
+    );
 
     let mut by_full: HashMap<(u64, String), Vec<PathBuf>> = HashMap::new();
     for result in full_results {
@@ -317,6 +385,44 @@ fn hash_stages(
     groups
 }
 
+/// Hash `items` in parallel, reporting throttled progress. Items not
+/// started before cancellation are dropped silently (not errors); the
+/// caller learns about the cancellation from `ScanReport::cancelled`.
+fn hash_in_parallel<F>(
+    items: &[(u64, PathBuf)],
+    stage: ScanStage,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ScanProgress) + Sync),
+    hash: F,
+) -> Vec<Result<(u64, String, PathBuf), ScanError>>
+where
+    F: Fn(u64, &PathBuf) -> std::io::Result<String> + Sync,
+{
+    let total = items.len() as u64;
+    progress(ScanProgress { stage, done: 0, total: Some(total) });
+    let done = AtomicU64::new(0);
+    let results: Vec<Option<Result<(u64, String, PathBuf), ScanError>>> = items
+        .par_iter()
+        .map(|(size, path)| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let result = hash(*size, path)
+                .map(|hash| (*size, hash, path.clone()))
+                .map_err(|e| ScanError {
+                    path: path.clone(),
+                    message: e.to_string(),
+                });
+            let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if done % 64 == 0 || done == total {
+                progress(ScanProgress { stage, done, total: Some(total) });
+            }
+            Some(result)
+        })
+        .collect();
+    results.into_iter().flatten().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +435,25 @@ mod tests {
             paths: vec![PathBuf::from("a"), PathBuf::from("b"), PathBuf::from("c")],
         };
         assert_eq!(group.wasted_bytes(), 200);
+    }
+
+    #[test]
+    fn progress_fraction_and_cancel() {
+        let p = ScanProgress { stage: ScanStage::PartialHash, done: 25, total: Some(100) };
+        assert_eq!(p.fraction(), Some(0.25));
+        let walking = ScanProgress { stage: ScanStage::Walking, done: 9, total: None };
+        assert_eq!(walking.fraction(), None);
+
+        // A pre-set cancel flag stops the scan before any root is walked.
+        let cancel = AtomicBool::new(true);
+        let report = find_duplicates_with_progress(
+            &[PathBuf::from(".")],
+            &ScanOptions::default(),
+            &cancel,
+            &|_| {},
+        );
+        assert!(report.cancelled);
+        assert_eq!(report.stats.files_scanned, 0);
     }
 
     #[test]

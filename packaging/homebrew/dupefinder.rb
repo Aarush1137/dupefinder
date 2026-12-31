@@ -1,7 +1,7 @@
 class Dupefinder < Formula
   desc "Find duplicate files fast — report-only, never deletes"
   homepage "https://github.com/Aarush1137/dupefinder"
-  url "https://github.com/Aarush1137/dupefinder/archive/refs/tags/v0.2.0.tar.gz"
+  url "https://github.com/Aarush1137/dupefinder/archive/refs/tags/v0.3.0.tar.gz"
   license "MIT"
   depends_on "rust" => :build
   def install

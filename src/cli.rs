@@ -12,11 +12,15 @@ dupefinder — fast, report-only duplicate file finder
 USAGE:
     dupefinder [OPTIONS] <DIR>...
     dupefinder --tui <DIR>
+    dupefinder --gui [DIR]...     (folders optional; pick them in the window)
 
 ARGS:
     <DIR>...              One or more directories (or files) to scan
 
 OPTIONS:
+    --gui                 Open the desktop GUI (folder picker, scan button,
+                          results table, JSON/CSV export). Any DIRs and
+                          --min-size/--exclude/etc. pre-fill the window
     --tui                 Open the interactive terminal UI after scanning
     --json                Emit the report as JSON
     --csv                 Emit the report as CSV (one row per duplicate file)
@@ -32,6 +36,8 @@ OPTIONS:
 
 EXAMPLES:
     dupefinder ~/Downloads
+    dupefinder --gui
+    dupefinder --gui --min-size 1MiB ~/Pictures ~/Downloads
     dupefinder --tui ~/Pictures
     dupefinder --json -o dupes.json ~/Documents ~/Desktop
     dupefinder --min-size 1MiB --exclude .git --exclude target .
@@ -51,6 +57,7 @@ pub enum OutputFormat {
 #[derive(Debug, Clone)]
 pub struct Cli {
     pub roots: Vec<PathBuf>,
+    pub gui: bool,
     pub tui: bool,
     pub format: OutputFormat,
     pub output: Option<PathBuf>,
@@ -68,6 +75,7 @@ pub enum CliAction {
 pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<CliAction, String> {
     let mut cli = Cli {
         roots: Vec::new(),
+        gui: false,
         tui: false,
         format: OutputFormat::Text,
         output: None,
@@ -99,6 +107,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<CliAction, 
             "--" => only_paths = true,
             "-h" | "--help" => return Ok(CliAction::Help),
             "-V" | "--version" => return Ok(CliAction::Version),
+            "--gui" => cli.gui = true,
             "--tui" => cli.tui = true,
             "--json" => cli.format = OutputFormat::Json,
             "--csv" => cli.format = OutputFormat::Csv,
@@ -122,8 +131,19 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<CliAction, 
         }
     }
 
-    if cli.roots.is_empty() {
+    // The GUI has its own folder picker, so roots are optional there;
+    // the CLI/TUI still require at least one directory.
+    if cli.roots.is_empty() && !cli.gui {
         return Err("no directory given (try --help)".to_string());
+    }
+    if cli.gui && cli.tui {
+        return Err("--gui cannot be combined with --tui".to_string());
+    }
+    if cli.gui && cli.format != OutputFormat::Text {
+        return Err("--gui cannot be combined with --json/--csv (export from the GUI instead)".to_string());
+    }
+    if cli.gui && cli.output.is_some() {
+        return Err("--gui cannot be combined with --output (export from the GUI instead)".to_string());
     }
     if cli.tui && cli.format != OutputFormat::Text {
         return Err("--tui cannot be combined with --json/--csv".to_string());
@@ -214,6 +234,29 @@ mod tests {
         assert!(parse(&["--min-size"]).is_err());
         assert!(parse(&["--tui", "--json", "/tmp"]).is_err());
         assert!(parse(&["--threads", "0", "/tmp"]).is_err());
+    }
+
+    #[test]
+    fn gui_needs_no_roots_but_conflicts_with_other_modes() {
+        let CliAction::Run(cli) = parse(&["--gui"]).unwrap() else {
+            panic!("expected Run");
+        };
+        assert!(cli.gui);
+        assert!(cli.roots.is_empty());
+
+        let CliAction::Run(cli) =
+            parse(&["--gui", "--min-size", "1MiB", "--exclude", ".git", "/tmp"]).unwrap()
+        else {
+            panic!("expected Run");
+        };
+        assert_eq!(cli.roots, vec![PathBuf::from("/tmp")]);
+        assert_eq!(cli.options.exclude, vec![".git"]);
+
+        assert!(parse(&["--gui", "--tui", "/tmp"]).is_err());
+        assert!(parse(&["--gui", "--json", "/tmp"]).is_err());
+        assert!(parse(&["--gui", "-o", "x.json", "/tmp"]).is_err());
+        // Plain CLI behaviour is unchanged: no roots is still an error.
+        assert!(parse(&[]).is_err());
     }
 
     #[test]

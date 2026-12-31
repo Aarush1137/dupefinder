@@ -1,12 +1,12 @@
-//! Thin CLI shell over the `dupefinder` library: parse, scan, then either
-//! print/export the report or open the TUI. Exit codes: 0 on success
-//! (duplicates or not — this is a reporting tool), 2 on usage errors,
-//! 1 on output/TUI failures.
+//! Thin CLI shell over the `dupefinder` library: parse, then either open
+//! the GUI (`--gui`), or scan and print/export the report or open the TUI.
+//! Exit codes: 0 on success (duplicates or not — this is a reporting
+//! tool), 2 on usage errors, 1 on output/TUI/GUI failures.
 
 use std::process::ExitCode;
 
 use dupefinder::cli::{parse_args, CliAction, OutputFormat, HELP};
-use dupefinder::{find_duplicates, format_csv, format_json, format_text, tui};
+use dupefinder::{find_duplicates, format_csv, format_json, format_text, gui, tui};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -25,6 +25,19 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    // The GUI pre-fills its folder list from any roots given and lets the
+    // user fix mistakes in the window, so existence is only enforced for
+    // the CLI/TUI paths.
+    if cli.gui {
+        return match gui::run(&cli) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     for root in &cli.roots {
         if !root.exists() {

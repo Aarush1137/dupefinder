@@ -40,6 +40,9 @@ pub fn format_text(report: &ScanReport) -> String {
         stats.size_candidates, stats.partial_hashed, stats.full_hashed
     );
     out.push('\n');
+    if report.cancelled {
+        out.push_str("Scan cancelled — results below may be partial.\n\n");
+    }
 
     if report.groups.is_empty() {
         out.push_str("No duplicates found.\n");
@@ -86,6 +89,7 @@ pub fn format_json(report: &ScanReport) -> String {
     let _ = writeln!(out, "  \"roots\": [{}],", json_string_list(
         report.roots.iter().map(|p| p.to_string_lossy().into_owned())
     ));
+    let _ = writeln!(out, "  \"cancelled\": {},", report.cancelled);
     let _ = writeln!(out, "  \"stats\": {{");
     let _ = writeln!(out, "    \"files_scanned\": {},", stats.files_scanned);
     let _ = writeln!(out, "    \"bytes_scanned\": {},", stats.bytes_scanned);
@@ -222,6 +226,7 @@ mod tests {
                 ..ScanStats::default()
             },
             errors: Vec::new(),
+            cancelled: false,
         }
     }
 
