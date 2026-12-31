@@ -1,0 +1,10 @@
+{
+ "version":"0.2.0",
+ "description":"Find duplicate files fast — report-only, never deletes",
+ "homepage":"https://github.com/Aarush1137/dupefinder",
+ "license":"MIT",
+ "url":"https://github.com/Aarush1137/dupefinder/releases/download/v0.2.0/dupefinder-x86_64-pc-windows-msvc.zip",
+ "bin":"dupefinder.exe",
+ "checkver":"github",
+ "autoupdate":{"url":"https://github.com/Aarush1137/dupefinder/releases/download/v$version/dupefinder-x86_64-pc-windows-msvc.zip"}
+}

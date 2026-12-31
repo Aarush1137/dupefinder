@@ -57,6 +57,16 @@ modifies anything** — what to remove is always your decision.
   of unreadable files, and pipeline statistics in every report so you can
   see how much work each stage actually did.
 
+
+## Quick install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Aarush1137/dupefinder/main/install.sh | sh   # Linux/macOS
+cargo install --git https://github.com/Aarush1137/dupefinder --locked                  # any OS
+```
+
+Windows, Homebrew/Scoop/AUR/Nix and checksum verification: [docs/INSTALL.md](docs/INSTALL.md) · [FAQ](docs/FAQ.md)
+
 ## Installation
 
 Requires a Rust toolchain (1.74+):

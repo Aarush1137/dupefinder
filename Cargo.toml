@@ -1,6 +1,6 @@
 [package]
 name = "dupefinder"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.74"
 description = "Fast, report-only duplicate file finder with a CLI and TUI"
@@ -30,3 +30,12 @@ walkdir = "2"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+[package.metadata.deb]
+maintainer = "Aarush Jain"
+copyright = "2026, Aarush Jain"
+license-file = ["LICENSE", "0"]
+extended-description = "Find duplicate files fast — report-only, never deletes"
+section = "utils"
+priority = "optional"
+assets = [["target/release/dupefinder", "usr/bin/", "755"], ["README.md", "usr/share/doc/dupefinder/", "644"]]
